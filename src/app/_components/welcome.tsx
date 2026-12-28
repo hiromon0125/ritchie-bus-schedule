@@ -103,8 +103,13 @@ export default function WelcomePopup() {
                     variant={"outline"}
                     size="sm"
                     className="aspect-square rounded-lg border-2 border-black p-0 font-mono text-lg text-black hover:bg-black hover:text-white"
+                    asChild
                   >
-                    <a href={APPCONFIG.GITHUB_REPO} target="_blank">
+                    <a
+                      href={APPCONFIG.GITHUB_REPO}
+                      target="_blank"
+                      aria-label="GitHub repository"
+                    >
                       <VscGithubInverted className="scale-125" />
                     </a>
                   </Button>
