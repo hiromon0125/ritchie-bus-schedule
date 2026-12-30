@@ -4,7 +4,7 @@ model Bus {
   name          String
   description   String                       @default("")
   color         String                       @default("#000000")
-  createdAt     DateTime(storage: timestamp) @default(now())
+  createdAt     DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt     DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   isWeekend     Boolean?
   tag           String?
@@ -21,7 +21,7 @@ model Stops {
   name        String
   latitude    Float                        @default(0)
   longitude   Float                        @default(0)
-  createdAt   DateTime(storage: timestamp) @default(now())
+  createdAt   DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt   DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   description String                       @default("")
   tag         String?
@@ -37,7 +37,7 @@ model Routes {
   index     Int
   deptTime  DateTime(storage: timestamp)
   arriTime  DateTime(storage: timestamp)?
-  createdAt DateTime(storage: timestamp)  @default(now())
+  createdAt DateTime(storage: timestamp)  @default(now()) @onCreate(now())
   updatedAt DateTime(storage: timestamp)  @onCreate(now()) @onUpdate(now())
   bus       Bus                           @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "Routes_busId_idx")
   stop      Stops                         @relation(fields: [stopId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "Routes_stopId_idx")
@@ -50,7 +50,7 @@ model FavoriteStop {
   id        Int                          @id @default(autoincrement())
   userId    String
   stopId    Int
-  createdAt DateTime(storage: timestamp) @default(now())
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   priority  Int
   stop      Stops                        @relation(fields: [stopId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "FavoriteStop_stopId_idx")
@@ -63,7 +63,7 @@ model FavoriteBus {
   id        Int                          @id @default(autoincrement())
   userId    String
   busId     Int
-  createdAt DateTime(storage: timestamp) @default(now())
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   priority  Int
   bus       Bus                          @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "FavoriteBus_busId_idx")
@@ -82,7 +82,7 @@ model BusOperatingDay {
   busId     Int
   day       DateTime(storage: timestamp)
   isWeekly  Boolean                      @default(false)
-  createdAt DateTime(storage: timestamp) @default(now())
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   bus       Bus                          @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
 }
@@ -91,7 +91,7 @@ model ServiceInformation {
   id        Int                          @id @default(autoincrement())
   content   String
   busId     Int?
-  createdAt DateTime(storage: timestamp) @default(now())
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
   updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   hash      String
   title     String

@@ -1,5 +1,6 @@
+import { requiredRow, rethrowMutationError } from "~/server/mutationErrors";
 import type { Database } from "~/server/db";
-import { or, and } from "@prisma/orm-postgres/orm-client";
+
 import { getCurrentTimeServer, NEWYORK_TIMEZONE } from "@/util";
 import _ from "lodash";
 import { DateTime } from "luxon";
@@ -23,9 +24,10 @@ function routes(
   { busId, stopId }: { busId: number; stopId?: number },
 ) {
   return db.orm.public.Routes.where({ busId }).with(
-    (q) => stopId !== undefined && q.where({ stopId }),
+    (q) => !!stopId && q.where({ stopId }),
   );
 }
+
 async function getRoutePaginated(
   db: Database,
   input: {
@@ -35,22 +37,28 @@ async function getRoutePaginated(
     cursor?: { id: number; index: number } | null;
   },
 ) {
-  const { cursor } = input;
-  // The public cursor identifies the first unreturned row, including tied indices.
-  const res = await routes(db, input)
-    .with(
-      (q) =>
-        cursor &&
-        q.where((r) =>
-          or(
-            r.index.gt(cursor.index),
-            and(r.index.eq(cursor.index), r.id.gte(cursor.id)),
-          ),
-        ),
-    )
-    .orderBy([(r) => r.index.asc(), (r) => r.id.asc()])
-    .limit(input.limit + 1)
-    .all();
+  const { cursor, limit } = input;
+  const query = routes(db, input).orderBy((r) => r.index.asc());
+  // Prisma 7 starts at the cursor row itself, using its stored index.
+  // The cursor supplied by the client may be stale or outside this filter.
+  let res: Routes[];
+  if (cursor) {
+    const anchor = await routes(db, input)
+      .where({ id: cursor.id })
+      .select("index")
+      .first();
+    if (!anchor) return { data: [], nextCursor: undefined };
+    res = [];
+    for await (const row of query
+      .where((r) => r.index.gte(anchor.index))
+      .all()) {
+      if (!res.length && row.id !== cursor.id) continue;
+      res.push(row);
+      if (res.length > limit) break;
+    }
+  } else {
+    res = await query.limit(limit + 1).all();
+  }
   let nextCursor: typeof input.cursor;
   if (res.length > input.limit) {
     const curs = res.pop()!;
@@ -79,7 +87,7 @@ export const routesRouter = createTRPCRouter({
       const cached = await ctx.cacheGet<Routes[]>(cacheKey);
       if (cached) return cached;
       const res = await routes(ctx.db, input)
-        .orderBy([(r) => r.index.asc(), (r) => r.id.asc()])
+        .orderBy((r) => r.index.asc())
         .all();
       return await ctx.cacheSetReturn(cacheKey, res, LONG_CACHE_TIME_OPTION);
     }),
@@ -127,39 +135,43 @@ export const routesRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { busId, stopIds } = input;
-      const result = await ctx.db.transaction(async (tx) => {
-        const { Routes, BusToStops, Bus } = tx.orm.public;
-        const bus = await Bus.where({ id: busId }).firstOrThrow();
-        await Routes.where({ busId }).deleteAndCount();
-        const links = BusToStops.where({ A: busId });
-        const current = new Set(
-          (await links.select("B").all()).map((link) => link.B),
-        );
-        const next = new Set(stopIds);
-        const removed = [...current].filter((id) => !next.has(id));
-        const added = [...next].filter((id) => !current.has(id));
-        if (removed.length)
-          await links.where((link) => link.B.in(removed)).deleteAndCount();
-        if (added.length)
-          await BusToStops.createAndCount(added.map((B) => ({ A: busId, B })));
-        const count = input.routes.length
-          ? await Routes.createAndCount(
+      const { Bus, Stops, Routes } = ctx.db.orm.public;
+      const [, stops] = await Promise.all([
+        Routes.where({ busId }).deleteAndCount(),
+        Stops.where((s) => s.buses.some({ id: busId }))
+          .where((s) => s.id.notIn(stopIds))
+          .select("id")
+          .all(),
+      ]);
+      return Promise.all([
+        ...stops.map(async (stop) => {
+          requiredRow(
+            await Stops.where({ id: stop.id }).updateFirst({
+              buses: (b) => b.disconnect([{ id: busId }]),
+            }),
+            "update",
+          );
+        }),
+        input.routes.length
+          ? Routes.createAndCount(
               input.routes.map((route) => ({
                 ...route,
                 deptTime: resetDate(route.deptTime),
                 arriTime: route.arriTime ? resetDate(route.arriTime) : null,
               })),
-            )
-          : 0;
-        // Preserve one result per disconnected stop before the insert and bus results.
-        return [...removed.map(() => undefined), { count }, bus];
-      });
-      const invalidated = await ctx.cacheDel([
-        `routes:${input.busId}:*`,
-        `stops:bus:${input.busId}`,
-        `stops:all:rel:*`,
-      ]);
-      return [...result, invalidated];
+            ).then((count) => ({ count }))
+          : { count: 0 },
+        Bus.where({ id: busId })
+          .updateFirst({
+            stops: (s) => s.connect(stopIds.map((id) => ({ id }))),
+          })
+          .then((bus) => requiredRow(bus, "update")),
+        ctx.cacheDel([
+          `routes:${busId}:*`,
+          `stops:bus:${busId}`,
+          `stops:all:rel:*`,
+        ]),
+      ]).catch(rethrowMutationError);
     }),
   getCurrentRouteOfBus: publicProcedure
     .input(
@@ -218,7 +230,13 @@ export const routesRouter = createTRPCRouter({
        * instead interprets that as the server is unable to fetch the current route thus manually checking on the client side by
        * going from the first route of the day to the very last. This creates a flickering effect and uses unnecessary resources.
        */
-      const lastRoute = await routes(ctx.db, input)
+      const lastRoute = await ctx.db.orm.public.Routes.where({
+        busId: input.busId,
+      })
+        .with(
+          (q) =>
+            input.stopId !== undefined && q.where({ stopId: input.stopId }),
+        )
         .orderBy((r) => r.deptTime.desc())
         .first();
       if (!lastRoute) return false;

@@ -1,3 +1,4 @@
+import { requiredRow, rethrowMutationError } from "~/server/mutationErrors";
 import type { Database } from "~/server/db";
 import { z } from "zod";
 import type { Bus, Stops } from "~/server/models";
@@ -132,10 +133,14 @@ export const stopsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { id, ...data } = input;
-      if (id !== undefined)
-        return ctx.db.orm.public.Stops.where({ id }).updateFirst(data);
-      await ctx.db.orm.public.Stops.create(data);
+      if (input.id)
+        return requiredRow(
+          await ctx.db.orm.public.Stops.where({ id: input.id }).updateFirst(
+            input,
+          ),
+          "update",
+        );
+      await ctx.db.orm.public.Stops.create(input).catch(rethrowMutationError);
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -152,7 +157,10 @@ export const stopsRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { id, ...data } = input;
-      await ctx.db.orm.public.Stops.where({ id }).updateFirst(data);
+      requiredRow(
+        await ctx.db.orm.public.Stops.where({ id }).updateFirst(data),
+        "update",
+      );
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -163,7 +171,10 @@ export const stopsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.orm.public.Stops.where(input).deleteFirst();
+      requiredRow(
+        await ctx.db.orm.public.Stops.where(input).deleteFirst(),
+        "delete",
+      );
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),

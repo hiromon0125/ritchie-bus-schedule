@@ -1,3 +1,4 @@
+import { requiredRow, rethrowMutationError } from "~/server/mutationErrors";
 import type { Database } from "~/server/db";
 import { z } from "zod";
 import type { Bus, Stops, BusOperatingDay } from "~/server/models";
@@ -74,15 +75,15 @@ export const busRouter = createTRPCRouter({
       const cacheKey = `bus:all:id:${input.isVisible ? "vis" : "inv"}`;
       const cache = await ctx.cacheGet<number[]>(cacheKey);
       if (cache) return cache;
-      const busIds = (
-        await ctx.db.orm.public.Bus.with(
-          (q) =>
-            input.isVisible !== undefined &&
-            q.where({ isVisible: input.isVisible }),
-        )
-          .select("id")
-          .all()
-      ).map((b) => b.id);
+      const busIds = ctx.db.orm.public.Bus.with(
+        (q) =>
+          input.isVisible !== undefined &&
+          q.where({ isVisible: input.isVisible }),
+      )
+        .select("id")
+        .all()
+        .toArray()
+        .then((buses) => buses.map((b) => b.id));
       return ctx.cacheSetReturn(cacheKey, busIds, LONG_CACHE_TIME_OPTION);
     }),
   getByID: publicProcedure
@@ -121,7 +122,7 @@ export const busRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.orm.public.Bus.create(input);
+      await ctx.db.orm.public.Bus.create(input).catch(rethrowMutationError);
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -146,20 +147,18 @@ export const busRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { id, operatingDays, ...changes } = input;
-      const res = await ctx.db.transaction(async (tx) => {
-        const { Bus, BusOperatingDay } = tx.orm.public;
-        if (operatingDays) {
-          await BusOperatingDay.where({ busId: id }).deleteAndCount();
-          if (operatingDays.length)
-            await BusOperatingDay.createAndCount(
-              operatingDays.map((d) => ({ ...d, busId: id })),
-            );
-        }
-        return Bus.where({ id }).updateFirst({
-          ...changes,
-          updatedAt: new Date(),
-        });
-      });
+      const { Bus, BusOperatingDay } = ctx.db.orm.public;
+      if (operatingDays) {
+        await BusOperatingDay.where({ busId: id }).deleteAndCount();
+        if (operatingDays.length)
+          await BusOperatingDay.createAndCount(
+            operatingDays.map((d) => ({ ...d, busId: id })),
+          ).catch(rethrowMutationError);
+      }
+      const res = requiredRow(
+        await Bus.where({ id }).updateFirst({ ...changes, id }),
+        "update",
+      );
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
       return res;
@@ -171,7 +170,10 @@ export const busRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.orm.public.Bus.where(input).deleteFirst();
+      requiredRow(
+        await ctx.db.orm.public.Bus.where(input).deleteFirst(),
+        "delete",
+      );
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
