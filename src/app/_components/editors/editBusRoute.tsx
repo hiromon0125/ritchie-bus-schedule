@@ -459,16 +459,7 @@ function EditBusRoute({ busId }: { busId: Bus["id"] }) {
               value: stop,
               label: `${stop} ${stops?.find((s) => s.id === stop)?.name}`,
             }))}
-            // Some dynamic import causes the generic type to be lost
-            // Dynamic import is done to prevent hydration errors
-            onChange={(val) =>
-              handleSelectedStopChange(
-                val as MultiValue<{
-                  value: number;
-                  label: string;
-                }>,
-              )
-            }
+            onChange={handleSelectedStopChange}
             styles={selectStyles}
             placeholder="Select stops..."
           />

@@ -1,6 +1,6 @@
 import type { StylesConfig } from "react-select";
 
-const selectStyles: StylesConfig<{ value: number; label: string }> = {
+const selectStyles = {
   control: (styles) => ({
     ...styles,
     backgroundColor: "white",
@@ -11,6 +11,6 @@ const selectStyles: StylesConfig<{ value: number; label: string }> = {
       backgroundColor: "rgb(226 232 240 / var(--tw-bg-opacity))",
     },
   }),
-};
+} satisfies StylesConfig<{ value: number; label: string }>;
 
 export default selectStyles;
