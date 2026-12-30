@@ -12,13 +12,20 @@ const createClient = () =>
   });
 
 const globalForDB = globalThis as unknown as {
+  redis?: Redis;
   prisma?: ReturnType<typeof createClient>;
 };
 export const db = globalForDB.prisma ?? createClient();
-if (env.NODE_ENV !== "production") globalForDB.prisma = db;
+export const cache =
+  globalForDB.redis ??
+  new Redis({
+    url: env.UPSTASH_REDIS_REST_URL,
+    token: env.UPSTASH_REDIS_REST_TOKEN,
+  });
+
+if (env.NODE_ENV !== "production") {
+  globalForDB.prisma = db;
+  globalForDB.redis = cache;
+}
 
 export type Database = typeof db;
-export const cache = new Redis({
-  url: env.UPSTASH_REDIS_REST_URL,
-  token: env.UPSTASH_REDIS_REST_TOKEN,
-});
