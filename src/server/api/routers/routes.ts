@@ -184,11 +184,10 @@ export const routesRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       const now = getCurrentTimeServer().dt.toJSDate();
-      const res = await routes(ctx.db, input)
+      return await routes(ctx.db, input)
         .where((r) => r.deptTime.gt(now))
         .orderBy((r) => r.deptTime.asc())
         .first();
-      return res;
     }),
   isBusOperating: publicProcedure
     .input(

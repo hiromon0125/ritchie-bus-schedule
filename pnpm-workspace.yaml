@@ -18,9 +18,9 @@ minimumReleaseAgeExclude:
   - postcss@8.5.15
   - styled-components@6.4.2
 permissions:
-  '@trpc/client':
+  "@trpc/client":
     skills: true
-  '@trpc/server':
+  "@trpc/server":
     skills: true
   prisma:
     skills: true

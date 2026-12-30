@@ -28,7 +28,7 @@ export const serviceInfoRouter = createTRPCRouter({
           .orderBy((i) => i.createdAt.desc())
           .all();
       const savedServiceInfo = _.groupBy(rows, "title");
-      const serviceInfos = Object.entries(savedServiceInfo).map(([_, info]) => {
+      return Object.entries(savedServiceInfo).map(([_, info]) => {
         const buses = info
           .map((i) => ({ bus: i.bus, id: i.busId }))
           .reduce(
@@ -51,15 +51,15 @@ export const serviceInfoRouter = createTRPCRouter({
         if (!input?.includeRelatedBus) delete fin.buses;
         return fin;
       });
-      return serviceInfos;
     }),
-  getCount: publicProcedure.query(async ({ ctx }) => {
-    return (
-      await ctx.db.orm.public.ServiceInformation.select("title")
-        .distinct("title")
-        .all()
-    ).length;
-  }),
+  getCount: publicProcedure.query(
+    async ({ ctx }) =>
+      (
+        await ctx.db.orm.public.ServiceInformation.select("title")
+          .distinct("title")
+          .all()
+      ).length,
+  ),
   createServiceInfo: publicProcedure
     .input(
       z.array(
@@ -109,7 +109,7 @@ export const serviceInfoRouter = createTRPCRouter({
         },
         {} as Record<string, number>,
       );
-      const mut = await Promise.allSettled([
+      return await Promise.allSettled([
         ctx.db.orm.public.ServiceInformation.createAll(
           input
             .map((serviceInfo) =>
@@ -135,7 +135,5 @@ export const serviceInfoRouter = createTRPCRouter({
           not(s.hash.in(input.map((i) => i.hash))),
         ).deleteAndCount(),
       ]);
-
-      return mut;
     }),
 });

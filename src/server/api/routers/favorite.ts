@@ -1,5 +1,3 @@
-import { rethrowMutationError } from "~/server/mutationErrors";
-import type { Database } from "~/server/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -7,6 +5,8 @@ import {
   privateProcedure,
   userProcedure,
 } from "~/server/api/trpc";
+import type { Database } from "~/server/db";
+import { rethrowMutationError } from "~/server/mutationErrors";
 
 type FavoriteModels = Pick<
   Database["orm"]["public"],
@@ -62,11 +62,11 @@ async function updatePriorities(
 }
 
 export const favoriteRouter = createTRPCRouter({
-  getAllBus: privateProcedure.query(async ({ ctx }) => {
-    return ctx.db.orm.public.FavoriteBus.where({
+  getAllBus: privateProcedure.query(async ({ ctx }) =>
+    ctx.db.orm.public.FavoriteBus.where({
       userId: ctx.session.userId,
-    }).all();
-  }),
+    }).all(),
+  ),
   addBus: privateProcedure
     .input(
       z.object({
@@ -220,19 +220,19 @@ export const favoriteRouter = createTRPCRouter({
       );
       return count;
     }),
-  getAllStop: privateProcedure.query(async ({ ctx }) => {
-    return ctx.db.orm.public.FavoriteStop.where({
+  getAllStop: privateProcedure.query(async ({ ctx }) =>
+    ctx.db.orm.public.FavoriteStop.where({
       userId: ctx.session.userId,
-    }).all();
-  }),
+    }).all(),
+  ),
   addStop: privateProcedure
     .input(
       z.object({
         stopId: z.number(),
       }),
     )
-    .mutation(async ({ ctx, input }) => {
-      return ctx.db.orm.public.FavoriteStop.create({
+    .mutation(async ({ ctx, input }) =>
+      ctx.db.orm.public.FavoriteStop.create({
         userId: ctx.session.userId,
         stopId: input.stopId,
         priority: (
@@ -240,8 +240,8 @@ export const favoriteRouter = createTRPCRouter({
             userId: ctx.session.userId,
           }).aggregate((a) => ({ total: a.count() }))
         ).total,
-      }).catch(rethrowMutationError);
-    }),
+      }).catch(rethrowMutationError),
+    ),
   reorderStop: privateProcedure
     .input(z.object({ priority: z.record(z.string(), z.number()) }))
     .mutation(async ({ ctx, input }) => {
@@ -259,8 +259,8 @@ export const favoriteRouter = createTRPCRouter({
     }),
   delStop: privateProcedure
     .input(z.object({ stopId: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      return ctx.db.transaction(async (tx) => {
+    .mutation(async ({ ctx, input }) =>
+      ctx.db.transaction(async (tx) => {
         const favorites = tx.orm.public.FavoriteStop.where({
           userId: ctx.session.userId,
         });
@@ -278,6 +278,6 @@ export const favoriteRouter = createTRPCRouter({
           changed,
         );
         return count;
-      });
-    }),
+      }),
+    ),
 });

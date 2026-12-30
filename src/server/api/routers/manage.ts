@@ -9,12 +9,11 @@ export const manageRouter = createTRPCRouter({
       }),
     )
     .query(({ ctx, input }) => ctx.db.orm.public.Manager.where(input).first()),
-  getAllManagers: adminProcedure.query(async ({ ctx }) => {
-    return await ctx.db.orm.public.Manager.all();
-  }),
+  getAllManagers: adminProcedure.query(async ({ ctx }) =>
+    ctx.db.orm.public.Manager.all(),
+  ),
   flushAllCache: adminProcedure.input(z.number()).mutation(async ({ ctx }) => {
     const allKeys = await ctx.cache.keys("*");
-    const result = await ctx.cache.del(...allKeys);
-    return result;
+    return await ctx.cache.del(...allKeys);
   }),
 });
