@@ -59,7 +59,7 @@ More information on the technology used: [ct3-app](https://create.t3.gg/)
 
 ## Prisma 8
 
-Use PostgreSQL 15 or newer. The existing Compose service runs PostgreSQL 14.17. Use a separate supported instance and never attach the PostgreSQL 14 data directory to a newer major version.
+The local Compose service uses PostgreSQL 19. Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` in `.env`, then run `docker compose up -d db`. The service starts with a fresh `database19` volume.
 
 Edit `prisma/schema.prisma` and run `pnpm db:generate` to emit the runtime contract and TypeScript types in `src/prisma`. Installation and production builds also generate these files. The pinned pnpm version installs the PostgreSQL package's platform and Temporal peers automatically.
 
