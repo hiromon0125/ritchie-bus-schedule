@@ -14,12 +14,13 @@
     }
   },
   "scripts": {
-    "build": "prisma generate && next build",
-    "db:push": "prisma db push",
-    "db:pull": "prisma db pull",
+    "db:generate": "prisma contract emit",
+    "build": "pnpm db:generate && next build",
+    "db:push": "prisma db update",
+    "db:pull": "prisma contract infer --output prisma/schema.prisma",
     "db:studio": "prisma studio",
     "dev": "next dev --turbopack",
-    "postinstall": "prisma generate",
+    "postinstall": "pnpm db:generate",
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
     "lint": "oxlint",
@@ -28,8 +29,7 @@
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",
     "@clerk/ui": "^1.48.0",
-    "@prisma/adapter-pg": "7.10.1",
-    "@prisma/client": "7.10.1",
+    "@prisma/orm-postgres": "8.0.1",
     "@radix-ui/react-dialog": "^1.3.8",
     "@radix-ui/react-icons": "^1.3.2",
     "@radix-ui/react-popover": "^1.5.1",
@@ -87,7 +87,7 @@
     "oxlint": "^1.100.0",
     "oxlint-tsgolint": "^7.1.2000",
     "postcss": "^8.5.35",
-    "prisma": "7.10.1",
+    "prisma": "8.0.1",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2"

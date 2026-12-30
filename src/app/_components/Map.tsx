@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { Stops } from "~/prisma/client";
+import type { Stops } from "~/server/models";
 
 export const DotMap = dynamic(() => import("./DotMap"), { ssr: false });
 

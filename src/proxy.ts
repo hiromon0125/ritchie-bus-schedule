@@ -7,9 +7,7 @@ const isAdminPrivate = createRouteMatcher(["/manage", "/manage/(.*)"]);
 // See https://clerk.com/docs/references/nextjs/auth-middleware for more information about configuring your Middleware
 export default clerkMiddleware(async (auth, req) => {
   if (isAdminPrivate(req))
-    await auth.protect((has) => {
-      return has({ role: "org:admin" });
-    });
+    await auth.protect((has) => has({ role: "org:admin" }));
 });
 
 export const config = {

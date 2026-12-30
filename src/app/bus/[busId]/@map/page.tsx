@@ -11,7 +11,7 @@ export default async function Map(props: {
     includeStops: true,
   });
 
-  if (!bus) {
+  if (!bus?.stops) {
     throw TRPCClientError.from(
       Error(`Bus not found (bus id: ${params.busId})`),
     );

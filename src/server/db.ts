@@ -1,8 +1,16 @@
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "~/prisma/client";
-
+import type { SqlMiddleware } from "@prisma/orm-postgres/family-runtime";
+import postgres from "@prisma/orm-postgres/runtime";
+import { contractFromJson } from "@prisma/orm-postgres/static";
 import { Redis } from "@upstash/redis";
 import { env } from "~/env";
+import type { Contract } from "~/prisma/contract.d.js";
+import contractJson from "~/prisma/contract.json";
+
+const logQuery: SqlMiddleware = {
+  name: "query-log",
+  familyId: "sql",
+  beforeEncode: (plan) => console.log("prisma:query", plan.sql),
+};
 
 const createRedisClient = () =>
   new Redis({
@@ -10,14 +18,11 @@ const createRedisClient = () =>
     token: env.UPSTASH_REDIS_REST_TOKEN,
   });
 
-const adapter = new PrismaPg({
-  connectionString: env.DATABASE_URL,
-});
 const createPrismaClient = () =>
-  new PrismaClient({
-    adapter,
-    log:
-      env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
+  postgres({
+    url: env.DATABASE_URL,
+    contract: contractFromJson<Contract>(contractJson),
+    middleware: env.NODE_ENV === "development" ? [logQuery] : [],
   });
 
 const globalForDB = globalThis as unknown as {
@@ -30,3 +35,5 @@ export const db = globalForDB.prisma ?? createPrismaClient();
 
 if (env.NODE_ENV !== "production") globalForDB.prisma = db;
 if (env.NODE_ENV !== "production") globalForDB.redis = cache;
+
+export type Database = typeof db;

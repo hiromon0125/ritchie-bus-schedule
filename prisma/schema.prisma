@@ -1,83 +1,75 @@
-generator client {
-  provider = "prisma-client"
-  output   = "../src/prisma"
-}
-
-datasource db {
-  provider = "postgresql"
-}
-
+// use prisma-8
 model Bus {
-  id            Int                  @id @default(autoincrement())
+  id            Int                          @id @default(autoincrement())
   name          String
-  description   String               @default("")
-  color         String               @default("#000000")
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  description   String                       @default("")
+  color         String                       @default("#000000")
+  createdAt     DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt     DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   isWeekend     Boolean?
   tag           String?
-  isVisible     Boolean              @default(true)
+  isVisible     Boolean                      @default(true)
   operatingDays BusOperatingDay[]
   favUsers      FavoriteBus[]
   routes        Routes[]
   serviceInfo   ServiceInformation[]
-  stops         Stops[]              @relation("BusToStops")
+  stops         Stops[]
 }
 
 model Stops {
-  id          Int            @id @default(autoincrement())
+  id          Int                          @id @default(autoincrement())
   name        String
-  latitude    Float          @default(0)
-  longitude   Float          @default(0)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  description String         @default("")
+  latitude    Float                        @default(0)
+  longitude   Float                        @default(0)
+  createdAt   DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt   DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
+  description String                       @default("")
   tag         String?
   favUsers    FavoriteStop[]
   routes      Routes[]
-  buses       Bus[]          @relation("BusToStops")
+  buses       Bus[]
 }
 
 model Routes {
-  id        Int       @id @default(autoincrement())
+  id        Int                           @id @default(autoincrement())
   busId     Int
   stopId    Int
   index     Int
-  deptTime  DateTime
-  arriTime  DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  bus       Bus       @relation(fields: [busId], references: [id], onDelete: Cascade)
-  stop      Stops     @relation(fields: [stopId], references: [id], onDelete: Cascade)
+  deptTime  DateTime(storage: timestamp)
+  arriTime  DateTime(storage: timestamp)?
+  createdAt DateTime(storage: timestamp)  @default(now()) @onCreate(now())
+  updatedAt DateTime(storage: timestamp)  @onCreate(now()) @onUpdate(now())
+  bus       Bus                           @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "Routes_busId_idx")
+  stop      Stops                         @relation(fields: [stopId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "Routes_stopId_idx")
 
-  @@index([busId])
-  @@index([stopId])
+  @@index([busId], map: "Routes_busId_idx")
+  @@index([stopId], map: "Routes_stopId_idx")
 }
 
 model FavoriteStop {
-  id        Int      @id @default(autoincrement())
+  id        Int                          @id @default(autoincrement())
   userId    String
   stopId    Int
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   priority  Int
-  stop      Stops    @relation(fields: [stopId], references: [id], onDelete: Cascade)
+  stop      Stops                        @relation(fields: [stopId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "FavoriteStop_stopId_idx")
 
-  @@index([userId])
-  @@index([stopId])
+  @@index([userId], map: "FavoriteStop_userId_idx")
+  @@index([stopId], map: "FavoriteStop_stopId_idx")
 }
 
 model FavoriteBus {
-  id        Int      @id @default(autoincrement())
+  id        Int                          @id @default(autoincrement())
   userId    String
   busId     Int
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   priority  Int
-  bus       Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  bus       Bus                          @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "FavoriteBus_busId_idx")
 
-  @@index([userId])
-  @@index([busId])
+  @@index([userId], map: "FavoriteBus_userId_idx")
+  @@index([busId], map: "FavoriteBus_busId_idx")
 }
 
 model Manager {
@@ -86,23 +78,34 @@ model Manager {
 }
 
 model BusOperatingDay {
-  id        Int      @id @default(autoincrement())
+  id        Int                          @id @default(autoincrement())
   busId     Int
-  day       DateTime
-  isWeekly  Boolean  @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  bus       Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  day       DateTime(storage: timestamp)
+  isWeekly  Boolean                      @default(false)
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
+  bus       Bus                          @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
 }
 
 model ServiceInformation {
-  id        Int      @id @default(autoincrement())
+  id        Int                          @id @default(autoincrement())
   content   String
   busId     Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime(storage: timestamp) @default(now()) @onCreate(now())
+  updatedAt DateTime(storage: timestamp) @onCreate(now()) @onUpdate(now())
   hash      String
   title     String
-  isNew     Boolean  @default(true)
-  bus       Bus?     @relation(fields: [busId], references: [id], onDelete: Cascade)
+  isNew     Boolean                      @default(true)
+  bus       Bus?                         @relation(fields: [busId], references: [id], onDelete: Cascade, onUpdate: Cascade, index: false)
+}
+
+model BusToStops {
+  A    Int
+  B    Int
+  bus  Bus   @relation(fields: [A], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "_BusToStops_AB_pkey")
+  stop Stops @relation(fields: [B], references: [id], onDelete: Cascade, onUpdate: Cascade, index: "_BusToStops_B_index")
+
+  @@id([A, B], map: "_BusToStops_AB_pkey")
+  @@index([B], map: "_BusToStops_B_index")
+  @@map("_BusToStops")
 }

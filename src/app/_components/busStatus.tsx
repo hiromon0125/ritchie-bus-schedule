@@ -4,7 +4,7 @@ import Link from "next/link";
 import React, { Suspense } from "react";
 import { type RouterOutputs } from "t/react";
 import { api } from "t/server";
-import type { Bus } from "~/prisma/client";
+import type { Bus } from "~/server/models";
 import { AnimatedDoubleList, ClickEventBlocker } from "./animatedList";
 import BusStatusString, { BusStatusStringBig } from "./busStatusString";
 import { SpecificFavBtn } from "./favBtn";

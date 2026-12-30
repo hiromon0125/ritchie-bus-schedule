@@ -1,5 +1,7 @@
+import { requiredRow, rethrowMutationError } from "~/server/mutationErrors";
+import type { Database } from "~/server/db";
 import { z } from "zod";
-import type { PrismaClient, Stops } from "~/prisma/client";
+import type { Bus, Stops } from "~/server/models";
 import {
   adminProcedure,
   createTRPCRouter,
@@ -10,54 +12,35 @@ import type { ThenArg } from "../cacheUtil";
 type StopsWithBuses = ThenArg<ReturnType<typeof getAllStop>>;
 type StopWithBuses = ThenArg<ReturnType<typeof getStopById>>;
 
-function getAllStop(
-  prismaClient: PrismaClient,
+async function getAllStop(
+  db: Database,
   params: {
     includeRelatedBus: boolean;
     includeHiddenBus: boolean;
   },
-) {
-  return prismaClient.stops.findMany({
-    include: {
-      buses: params.includeRelatedBus
-        ? params.includeHiddenBus
-          ? true
-          : {
-              where: {
-                isVisible: true,
-              },
-            }
-        : false,
-    },
-    orderBy: {
-      id: "asc",
-    },
-  });
+): Promise<(Stops & { buses?: Bus[] })[]> {
+  const q = db.orm.public.Stops.orderBy((s) => s.id.asc());
+  if (!params.includeRelatedBus) return await q.all();
+  return await q
+    .include("buses", (b) =>
+      params.includeHiddenBus ? b : b.where({ isVisible: true }),
+    )
+    .all();
 }
 
 function getStopById(
-  prismaClient: PrismaClient,
+  db: Database,
   params: {
     id: number;
     includeHiddenBus: boolean;
   },
 ) {
-  return prismaClient.stops.findUnique({
-    where: {
-      id: params.id,
-    },
-    include: {
-      buses: params.includeHiddenBus
-        ? true
-        : {
-            where: {
-              isVisible: true,
-            },
-          },
-    },
-  });
+  return db.orm.public.Stops.where({ id: params.id })
+    .include("buses", (b) =>
+      params.includeHiddenBus ? b : b.where({ isVisible: true }),
+    )
+    .first();
 }
-
 export const stopsRouter = createTRPCRouter({
   getAll: publicProcedure
     .input(
@@ -84,11 +67,7 @@ export const stopsRouter = createTRPCRouter({
     const cacheKey = `stops:all:id`;
     const cache = await ctx.cacheGet<{ id: number }[]>(cacheKey);
     if (cache) return cache;
-    const stopIds = await ctx.db.stops.findMany({
-      select: {
-        id: true,
-      },
-    });
+    const stopIds = await ctx.db.orm.public.Stops.select("id").all();
     return await ctx.cacheSetReturn(cacheKey, stopIds);
   }),
   getOneByID: publicProcedure
@@ -120,24 +99,10 @@ export const stopsRouter = createTRPCRouter({
       const cacheKey = `stops:bus:${input.busId}`;
       const cache = await ctx.cacheGet<number[]>(cacheKey);
       if (cache) return cache;
-      const stopIds =
-        (await ctx.db.bus
-          .findFirst({
-            where: {
-              id: input.busId,
-            },
-            select: {
-              stops: {
-                select: {
-                  id: true,
-                },
-                orderBy: {
-                  id: "asc",
-                },
-              },
-            },
-          })
-          .then((bus) => bus?.stops.map((stop) => stop.id))) ?? null;
+      const bus = await ctx.db.orm.public.Bus.where({ id: input.busId })
+        .include("stops", (s) => s.select("id").orderBy((s) => s.id.asc()))
+        .first();
+      const stopIds = bus?.stops.map((s) => s.id) ?? null;
       return await ctx.cacheSetReturn(cacheKey, stopIds);
     }),
   getCoorOfAllStop: publicProcedure.query(async ({ ctx }) => {
@@ -147,15 +112,13 @@ export const stopsRouter = createTRPCRouter({
         Pick<Stops, "id" | "name" | "tag" | "latitude" | "longitude">[]
       >(cacheKey);
     if (cache) return cache;
-    const stops = await ctx.db.stops.findMany({
-      select: {
-        id: true,
-        name: true,
-        tag: true,
-        latitude: true,
-        longitude: true,
-      },
-    });
+    const stops = await ctx.db.orm.public.Stops.select(
+      "id",
+      "name",
+      "tag",
+      "latitude",
+      "longitude",
+    ).all();
     return await ctx.cacheSetReturn(cacheKey, stops);
   }),
   addBusStop: adminProcedure
@@ -170,18 +133,14 @@ export const stopsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (input.id) {
-        return ctx.db.stops.update({
-          where: {
-            id: input.id,
-          },
-          data: input,
-        });
-      } else {
-        await ctx.db.stops.create({
-          data: input,
-        });
-      }
+      if (input.id)
+        return requiredRow(
+          await ctx.db.orm.public.Stops.where({ id: input.id }).updateFirst(
+            input,
+          ),
+          "update",
+        );
+      await ctx.db.orm.public.Stops.create(input).catch(rethrowMutationError);
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -197,12 +156,11 @@ export const stopsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.stops.update({
-        where: {
-          id: input.id,
-        },
-        data: input,
-      });
+      const { id, ...data } = input;
+      requiredRow(
+        await ctx.db.orm.public.Stops.where({ id }).updateFirst(data),
+        "update",
+      );
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -213,9 +171,10 @@ export const stopsRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.stops.delete({
-        where: input,
-      });
+      requiredRow(
+        await ctx.db.orm.public.Stops.where(input).deleteFirst(),
+        "delete",
+      );
       const caches = [`stops:all:*`, `stops:coor`, `stops:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),

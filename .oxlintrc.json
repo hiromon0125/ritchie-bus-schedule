@@ -1,10 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript",
-    "nextjs",
-    "react"
-  ],
+  "plugins": ["typescript", "nextjs", "react"],
   "categories": {
     "correctness": "off"
   },
@@ -15,12 +11,9 @@
     "builtin": true,
     "es2026": true
   },
-  "ignorePatterns": [
-    ".next/**",
-    "node_modules/**",
-    "postcss.config.cjs"
-  ],
+  "ignorePatterns": [".next/**", "node_modules/**", "postcss.config.cjs"],
   "rules": {
+    "arrow-body-style": ["error", "as-needed"],
     "no-var": "error",
     "prefer-const": "error",
     "prefer-rest-params": "error",

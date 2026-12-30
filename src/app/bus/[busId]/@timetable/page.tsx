@@ -24,7 +24,7 @@ export default async function TimeTableWidget(props: Props) {
     includeStops: true,
   });
 
-  if (!bus) {
+  if (!bus?.stops) {
     throw TRPCClientError.from(
       Error(`Bus not found (bus id: ${params.busId})`),
     );

@@ -20,7 +20,7 @@ import { permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { IoMdInformationCircle } from "react-icons/io";
 import { api } from "t/server";
-import type { Bus, Stops } from "~/prisma/client";
+import type { Bus, Stops } from "~/server/models";
 import { APPCONFIG } from "../../../appconfig";
 type Props = {
   params: Promise<{ busId: string }>;
@@ -61,7 +61,7 @@ export default async function Page(props: Props) {
     includeStops: true,
   });
 
-  if (!bus) {
+  if (!bus?.stops) {
     throw TRPCClientError.from(
       Error(`Bus not found (bus id: ${params.busId})`),
     );

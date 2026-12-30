@@ -1,6 +1,7 @@
+import { all, or, not } from "@prisma/orm-postgres/orm-client";
 import _ from "lodash";
 import { z } from "zod";
-import type { Bus, ServiceInformation } from "~/prisma/client";
+import type { Bus, ServiceInformation } from "~/server/models";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
 
 type MergedServiceInfo = Omit<ServiceInformation, "busId"> & {
@@ -19,23 +20,20 @@ export const serviceInfoRouter = createTRPCRouter({
         .optional(),
     )
     .query(async ({ ctx, input }) => {
-      const savedServiceInfo = await ctx.db.serviceInformation
-        .findMany({
-          where: {
-            busId: input?.busId,
-          },
-          include: { bus: input?.includeRelatedBus ?? false },
-          orderBy: {
-            createdAt: "desc",
-          },
-        })
-        .then((serviceInfo) => _.groupBy(serviceInfo, "title"));
-      const serviceInfos = Object.entries(savedServiceInfo).map(([_, info]) => {
+      const rows: (ServiceInformation & { bus?: Bus | null })[] =
+        await ctx.db.orm.public.ServiceInformation.with(
+          (q) => input?.busId !== undefined && q.where({ busId: input.busId }),
+        )
+          .with((q) => input?.includeRelatedBus === true && q.include("bus"))
+          .orderBy((i) => i.createdAt.desc())
+          .all();
+      const savedServiceInfo = _.groupBy(rows, "title");
+      return Object.entries(savedServiceInfo).map(([_, info]) => {
         const buses = info
           .map((i) => ({ bus: i.bus, id: i.busId }))
           .reduce(
             (acc, bus) => {
-              acc.buses.push(bus.bus);
+              if (bus.bus) acc.buses.push(bus.bus);
               acc.busIds.push(bus.id);
               return acc;
             },
@@ -53,15 +51,15 @@ export const serviceInfoRouter = createTRPCRouter({
         if (!input?.includeRelatedBus) delete fin.buses;
         return fin;
       });
-      return serviceInfos;
     }),
-  getCount: publicProcedure.query(async ({ ctx }) => {
-    return ctx.db.serviceInformation
-      .findMany({
-        distinct: "title",
-      })
-      .then((l) => l.length);
-  }),
+  getCount: publicProcedure.query(
+    async ({ ctx }) =>
+      (
+        await ctx.db.orm.public.ServiceInformation.select("title")
+          .distinct("title")
+          .all()
+      ).length,
+  ),
   createServiceInfo: publicProcedure
     .input(
       z.array(
@@ -78,13 +76,9 @@ export const serviceInfoRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       if (input.every((i) => !i.isNew)) {
         return await Promise.allSettled([
-          ctx.db.serviceInformation
-            .updateMany({
-              data: {
-                isNew: false,
-              },
-            })
-            .then((res) => res.count),
+          ctx.db.orm.public.ServiceInformation.where(all()).updateAndCount({
+            isNew: false,
+          }),
         ]);
       }
       const busNames = input.map((i) => i.buses).flat();
@@ -100,46 +94,28 @@ export const serviceInfoRouter = createTRPCRouter({
           .filter((b) => b.success)
           .map((b) => b.data),
       );
-      const busIds = await ctx.db.bus
-        .findMany({
-          where: {
-            OR: [
-              {
-                name: {
-                  in: busNamesToSearch,
-                },
-              },
-              {
-                id: {
-                  in: rawBusNumber,
-                },
-              },
-            ],
-          },
-          select: {
-            name: true,
-            id: true,
-          },
-        })
-        .then((buses) =>
-          buses.reduce(
-            (acc, bus) => {
-              acc[bus.name] = bus.id;
-              acc[bus.id.toString()] = bus.id; // Add the raw number as a string
-              if (bus.name.endsWith(" Shuttle"))
-                acc[bus.name.replace(" Shuttle", "")] = bus.id; // Add the name without Shuttle
-              return acc;
-            },
-            {} as Record<string, number>,
-          ),
-        );
-
-      const mut = await Promise.allSettled([
-        ctx.db.serviceInformation.createManyAndReturn({
-          data: input
+      const buses = await ctx.db.orm.public.Bus.where((b) =>
+        or(b.name.in(busNamesToSearch), b.id.in(rawBusNumber)),
+      )
+        .select("id", "name")
+        .all();
+      const busIds = buses.reduce(
+        (acc, bus) => {
+          acc[bus.name] = bus.id;
+          acc[bus.id.toString()] = bus.id; // Add the raw number as a string
+          if (bus.name.endsWith(" Shuttle"))
+            acc[bus.name.replace(" Shuttle", "")] = bus.id; // Add the name without Shuttle
+          return acc;
+        },
+        {} as Record<string, number>,
+      );
+      return await Promise.allSettled([
+        ctx.db.orm.public.ServiceInformation.createAll(
+          input
             .map((serviceInfo) =>
               serviceInfo.buses.length === 0
                 ? {
+                    busId: null,
                     title: serviceInfo.title,
                     content: serviceInfo.content,
                     hash: serviceInfo.hash,
@@ -150,22 +126,14 @@ export const serviceInfoRouter = createTRPCRouter({
                     content: serviceInfo.content,
                     hash: serviceInfo.hash,
                     isNew: true,
-                    busId: busIds[b.trim()],
+                    busId: busIds[b.trim()] ?? null,
                   })),
             )
             .flat(),
-        }),
-        ctx.db.serviceInformation
-          .deleteMany({
-            where: {
-              hash: {
-                notIn: input.map((i) => i.hash),
-              },
-            },
-          })
-          .then((res) => res.count),
+        ),
+        ctx.db.orm.public.ServiceInformation.where((s) =>
+          not(s.hash.in(input.map((i) => i.hash))),
+        ).deleteAndCount(),
       ]);
-
-      return mut;
     }),
 });

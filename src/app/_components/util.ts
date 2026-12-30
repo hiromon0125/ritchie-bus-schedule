@@ -1,6 +1,6 @@
 import _ from "lodash";
 import { DateTime } from "luxon";
-import { type Bus } from "~/prisma/client";
+import { type Bus } from "~/server/models";
 import type { BusRoute, Status } from "./types";
 
 export function getRelative(now: Date, time: Date) {

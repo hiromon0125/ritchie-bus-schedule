@@ -10,7 +10,7 @@ import {
   MdInfoOutline,
   MdOutlineClear,
 } from "react-icons/md";
-import type { Bus, Routes, Stops } from "~/prisma/client";
+import type { Bus, Routes, Stops } from "~/server/models";
 
 import type { MultiValue } from "react-select";
 import { Tooltip } from "react-tooltip";

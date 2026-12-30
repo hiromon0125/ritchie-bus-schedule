@@ -66,9 +66,9 @@ async function StopView({ stopId }: { stopId: number }) {
               <h3 className="font-bold md:text-xl">{stop.name}</h3>
             </div>
             <div className="flex flex-row flex-wrap gap-1">
-              {_.orderBy(buses, ["id"], "asc").map((bus) => {
-                return <BusTag bus={bus} key={bus.id} size="sm" />;
-              })}
+              {_.orderBy(buses, ["id"], "asc").map((bus) => (
+                <BusTag bus={bus} key={bus.id} size="sm" />
+              ))}
             </div>
           </div>
         </div>
