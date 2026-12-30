@@ -57,10 +57,14 @@ This is a cloud platform for static sites and serverless functions that is built
 
 More information on the technology used: [ct3-app](https://create.t3.gg/)
 
-## Prisma upgrade
+## Prisma 8
 
-The manager router reads through Prisma 8. Other queries and schema changes still use Prisma 7. Both clients use `prisma/schema.prisma`. Run `pnpm db:generate` after schema edits to regenerate both clients. Installation and production builds also run this step.
+Use PostgreSQL 15 or newer. The existing Compose service runs PostgreSQL 14.17. Use a separate supported instance and never attach the PostgreSQL 14 data directory to a newer major version.
 
-Use PostgreSQL 15 or newer for Prisma 8. The existing Compose service is pinned to PostgreSQL 14.17. Point DATABASE_URL at a separate supported instance for Prisma 8 testing. Never attach the PostgreSQL 14 data directory to a newer major version.
+Edit `prisma/schema.prisma` and run `pnpm db:generate` to emit the runtime contract and TypeScript types in `src/prisma`. Installation and production builds also generate these files. The pinned pnpm version installs the PostgreSQL package's platform and Temporal peers automatically.
 
-Run `pnpm exec prisma db verify --schema-only` to compare the configured database with the generated contract without writing to it. An unsigned database can produce a contract signature warning on the first Prisma 8 query. Keep using the existing `pnpm db:push` workflow until the database owner coordinates signing and baselining each database. Do not mix migration workflows.
+- `pnpm db:schema` inspects the connected database without rewriting the contract.
+- `pnpm exec prisma db verify --schema-only` compares the database with the generated contract without writing to it.
+- For a new empty development database, check `DATABASE_URL` before running `pnpm exec prisma db init`. Use `pnpm db:push` for subsequent local schema updates.
+
+Existing unsigned databases can produce a signature warning on first use. Coordinate signing and migration baselining with the database owner before applying schema changes to a shared database.

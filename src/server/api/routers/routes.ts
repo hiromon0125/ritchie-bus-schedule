@@ -1,8 +1,10 @@
+import type { Database } from "~/server/db";
+import { or, and } from "@prisma/orm-postgres/orm-client";
 import { getCurrentTimeServer, NEWYORK_TIMEZONE } from "@/util";
 import _ from "lodash";
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { type PrismaClient, type Routes } from "~/prisma/client";
+import { type Routes } from "~/server/models";
 import {
   adminProcedure,
   createTRPCRouter,
@@ -16,8 +18,16 @@ function resetDate(date: Date) {
   return date;
 }
 
+function routes(
+  db: Database,
+  { busId, stopId }: { busId: number; stopId?: number },
+) {
+  return db.orm.public.Routes.where({ busId }).with(
+    (q) => stopId !== undefined && q.where({ stopId }),
+  );
+}
 async function getRoutePaginated(
-  db: PrismaClient,
+  db: Database,
   input: {
     busId: number;
     stopId?: number;
@@ -25,17 +35,22 @@ async function getRoutePaginated(
     cursor?: { id: number; index: number } | null;
   },
 ) {
-  const res = await db.routes.findMany({
-    where: {
-      busId: input.busId,
-      ...(input.stopId ? { stopId: input.stopId } : {}),
-    },
-    orderBy: {
-      index: "asc",
-    },
-    take: input.limit + 1,
-    cursor: input.cursor ? { id: input.cursor.id } : undefined,
-  });
+  const { cursor } = input;
+  // The public cursor identifies the first unreturned row, including tied indices.
+  const res = await routes(db, input)
+    .with(
+      (q) =>
+        cursor &&
+        q.where((r) =>
+          or(
+            r.index.gt(cursor.index),
+            and(r.index.eq(cursor.index), r.id.gte(cursor.id)),
+          ),
+        ),
+    )
+    .orderBy([(r) => r.index.asc(), (r) => r.id.asc()])
+    .limit(input.limit + 1)
+    .all();
   let nextCursor: typeof input.cursor;
   if (res.length > input.limit) {
     const curs = res.pop()!;
@@ -63,15 +78,9 @@ export const routesRouter = createTRPCRouter({
       const cacheKey = `routes:${input.busId}:${input.stopId ?? "undStopId"}`;
       const cached = await ctx.cacheGet<Routes[]>(cacheKey);
       if (cached) return cached;
-      const res = await ctx.db.routes.findMany({
-        where: {
-          busId: input.busId,
-          ...(input.stopId ? { stopId: input.stopId } : {}),
-        },
-        orderBy: {
-          index: "asc",
-        },
-      });
+      const res = await routes(ctx.db, input)
+        .orderBy([(r) => r.index.asc(), (r) => r.id.asc()])
+        .all();
       return await ctx.cacheSetReturn(cacheKey, res, LONG_CACHE_TIME_OPTION);
     }),
   getAllByBusIdPaginated: publicProcedure
@@ -117,69 +126,33 @@ export const routesRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Nuke the data that is going to be updated
-      const [, stops] = await Promise.all([
-        ctx.db.routes.deleteMany({
-          where: {
-            busId: input.busId,
-          },
-        }),
-        ctx.db.stops.findMany({
-          where: {
-            id: {
-              notIn: input.stopIds,
-            },
-            buses: {
-              some: {
-                id: input.busId,
-              },
-            },
-          },
-        }),
-      ]);
-      return Promise.all([
-        // Disconnect the bus from the stops that are not in the new data
-        ...stops.map(async (stop) => {
-          await ctx.db.stops.update({
-            where: {
-              id: stop.id,
-            },
-            data: {
-              buses: {
-                disconnect: [{ id: input.busId }],
-              },
-            },
-            include: {
-              buses: true,
-            },
-          });
-        }),
-        // Insert the new data
-        ctx.db.routes.createMany({
-          data: input.routes.map((route) => {
-            const dep = resetDate(route.deptTime);
-            const arr = route.arriTime ? resetDate(route.arriTime) : undefined;
-            return { ...route, deptTime: dep, arriTime: arr };
-          }),
-        }),
-        ctx.db.bus.update({
-          where: {
-            id: input.busId,
-          },
-          data: {
-            stops: {
-              connect: input.stopIds.map((stopId) => ({
-                id: stopId,
+      const { busId, stopIds } = input;
+      const result = await ctx.db.transaction(async (tx) => {
+        const { Routes, BusToStops, Bus } = tx.orm.public;
+        const bus = await Bus.where({ id: busId }).firstOrThrow();
+        await Routes.where({ busId }).deleteAndCount();
+        await BusToStops.where({ A: busId }).deleteAndCount();
+        if (stopIds.length)
+          await BusToStops.createAndCount(
+            [...new Set(stopIds)].map((B) => ({ A: busId, B })),
+          );
+        const count = input.routes.length
+          ? await Routes.createAndCount(
+              input.routes.map((route) => ({
+                ...route,
+                deptTime: resetDate(route.deptTime),
+                arriTime: route.arriTime ? resetDate(route.arriTime) : null,
               })),
-            },
-          },
-        }),
-        ctx.cacheDel([
-          `routes:${input.busId}:*`,
-          `stops:bus:${input.busId}`,
-          `stops:all:rel:*`,
-        ]),
+            )
+          : 0;
+        return [{ count }, bus];
+      });
+      await ctx.cacheDel([
+        `routes:${input.busId}:*`,
+        `stops:bus:${input.busId}`,
+        `stops:all:rel:*`,
       ]);
+      return result;
     }),
   getCurrentRouteOfBus: publicProcedure
     .input(
@@ -189,18 +162,11 @@ export const routesRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const res = await ctx.db.routes.findFirst({
-        orderBy: {
-          deptTime: "asc",
-        },
-        where: {
-          busId: input.busId,
-          deptTime: {
-            gt: getCurrentTimeServer().dt.toJSDate(),
-          },
-          ...(input.stopId ? { stopId: input.stopId } : {}),
-        },
-      });
+      const now = getCurrentTimeServer().dt.toJSDate();
+      const res = await routes(ctx.db, input)
+        .where((r) => r.deptTime.gt(now))
+        .orderBy((r) => r.deptTime.asc())
+        .first();
       return res;
     }),
   isBusOperating: publicProcedure
@@ -211,15 +177,12 @@ export const routesRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const res = await ctx.db.bus.findFirst({
-        where: {
-          id: input.busId,
-          isVisible: input.isVisible,
-        },
-        include: {
-          operatingDays: true,
-        },
-      });
+      const res = await ctx.db.orm.public.Bus.where({
+        id: input.busId,
+        isVisible: input.isVisible,
+      })
+        .include("operatingDays")
+        .first();
       if (!res) return false;
       const opDay = _.find(res.operatingDays, (opDay) => {
         const { day: dayUTC, isWeekly } = opDay;
@@ -248,15 +211,9 @@ export const routesRouter = createTRPCRouter({
        * instead interprets that as the server is unable to fetch the current route thus manually checking on the client side by
        * going from the first route of the day to the very last. This creates a flickering effect and uses unnecessary resources.
        */
-      const lastRoute = await ctx.db.routes.findFirst({
-        orderBy: {
-          deptTime: "desc",
-        },
-        where: {
-          busId: input.busId,
-          stopId: input.stopId,
-        },
-      });
+      const lastRoute = await routes(ctx.db, input)
+        .orderBy((r) => r.deptTime.desc())
+        .first();
       if (!lastRoute) return false;
       const lastRouteDate = lastRoute.deptTime;
       const nowDateTime = getCurrentTimeServer().dt;
@@ -276,15 +233,9 @@ export const routesRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       // This is used to determine the first route index by bus id and stop id
       // specifically both as it is not always zero.
-      const res = await ctx.db.routes.findFirst({
-        where: {
-          busId: input.busId,
-          ...(input.stopId ? { stopId: input.stopId } : {}),
-        },
-        orderBy: {
-          index: "asc",
-        },
-      });
+      const res = await routes(ctx.db, input)
+        .orderBy((r) => r.index.asc())
+        .first();
       return res?.index ?? 0;
     }),
 });

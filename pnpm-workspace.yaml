@@ -1,6 +1,5 @@
 allowBuilds:
   "@clerk/shared": true
-  "@prisma/engines": true
   bufferutil: true
   core-js: true
   esbuild: true
@@ -28,6 +27,4 @@ permissions:
 overrides:
   "cross-spawn@7.0.6": "7.1.2"
   "@mapbox/node-pre-gyp>tar": "8.2.3"
-  "@prisma/config@7.10.1>effect": "3.22.1"
-  "prisma@7.10.1>mysql2": "3.26.1"
   "semver@6.3.1": "6.3.2"

@@ -21,7 +21,7 @@ import { IoMdInformationCircle } from "react-icons/io";
 import { MdDirectionsBus } from "react-icons/md";
 import type { RouterOutputs } from "t/react";
 import { api } from "t/server";
-import type { Bus } from "~/prisma/client";
+import type { Bus } from "~/server/models";
 import { APPCONFIG } from "../../../appconfig";
 type Props = {
   params: Promise<{ stopId: string }>;

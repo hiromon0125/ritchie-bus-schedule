@@ -111,7 +111,7 @@ export default function EditBusDetail({ busId }: { busId: number }) {
         </div>
         <div className="flex flex-col gap-3">
           <DayOfWeekSelector
-            operatingDays={data.operatingDays}
+            operatingDays={data.operatingDays ?? []}
             onChange={(newDays) =>
               newData &&
               handleInput({

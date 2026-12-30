@@ -2,7 +2,7 @@
 import Link from "next/link";
 import React from "react";
 import { api } from "t/react";
-import type { Bus, Stops } from "~/prisma/client";
+import type { Bus, Stops } from "~/server/models";
 import { useBusStatus } from "./hooks";
 import { StopTag } from "./tags";
 import type { BusMovingStatus, BusRoute } from "./types";

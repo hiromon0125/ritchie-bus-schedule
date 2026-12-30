@@ -8,9 +8,9 @@ export const manageRouter = createTRPCRouter({
         userId: z.string(),
       }),
     )
-    .query(({ ctx, input }) => ctx.db8.orm.public.Manager.where(input).first()),
+    .query(({ ctx, input }) => ctx.db.orm.public.Manager.where(input).first()),
   getAllManagers: adminProcedure.query(async ({ ctx }) => {
-    return await ctx.db8.orm.public.Manager.all();
+    return await ctx.db.orm.public.Manager.all();
   }),
   flushAllCache: adminProcedure.input(z.number()).mutation(async ({ ctx }) => {
     const allKeys = await ctx.cache.keys("*");

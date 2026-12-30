@@ -5,15 +5,14 @@ import { db } from "../server/db";
 const URL = APPCONFIG.DOMAIN;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const buses = await db.bus.findMany({
-    where: { isVisible: true },
-    select: { id: true, updatedAt: true },
-  });
-  const stops = await db.stops.findMany({
-    where: { buses: { some: { isVisible: true } } },
-    select: { id: true, updatedAt: true },
-  });
-
+  const buses = await db.orm.public.Bus.where({ isVisible: true })
+    .select("id", "updatedAt")
+    .all();
+  const stops = await db.orm.public.Stops.where((s) =>
+    s.buses.some({ isVisible: true }),
+  )
+    .select("id", "updatedAt")
+    .all();
   return [
     {
       url: `${URL}/about`,

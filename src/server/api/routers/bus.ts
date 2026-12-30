@@ -1,5 +1,6 @@
+import type { Database } from "~/server/db";
 import { z } from "zod";
-import type { Bus, PrismaClient } from "~/prisma/client";
+import type { Bus, Stops, BusOperatingDay } from "~/server/models";
 import {
   adminProcedure,
   createTRPCRouter,
@@ -7,10 +8,10 @@ import {
 } from "~/server/api/trpc";
 import { LONG_CACHE_TIME_OPTION, type ThenArg } from "../cacheUtil";
 
-type UsersWithPosts = ThenArg<ReturnType<typeof getBusById>>;
+type BusDetails = ThenArg<ReturnType<typeof getBusById>>;
 
-function getBusById(
-  prismaClient: PrismaClient,
+async function getBusById(
+  db: Database,
   params: {
     id: number;
     includeStops: boolean;
@@ -18,24 +19,21 @@ function getBusById(
     isVisible?: boolean;
     throwIfNotFound: boolean;
   },
-) {
-  return prismaClient.bus
-    .findUnique({
-      where: {
-        id: params.id,
-        isVisible: params.isVisible,
-      },
-      include: {
-        stops: params.includeStops,
-        operatingDays: params.includeDays,
-      },
-    })
-    .then((bus) => {
-      if (params.throwIfNotFound && !bus) {
-        throw new Error(`Bus with ID ${params.id} not found`);
-      }
-      return bus;
-    });
+): Promise<
+  (Bus & { stops?: Stops[]; operatingDays?: BusOperatingDay[] }) | null
+> {
+  const q = db.orm.public.Bus.where({ id: params.id }).with(
+    (q) =>
+      params.isVisible !== undefined &&
+      q.where({ isVisible: params.isVisible }),
+  );
+  const bus = await q
+    .with((q) => params.includeStops && q.include("stops"))
+    .with((q) => params.includeDays && q.include("operatingDays"))
+    .first();
+  if (!bus && params.throwIfNotFound)
+    throw new Error(`Bus with ID ${params.id} not found`);
+  return bus;
 }
 
 export const busRouter = createTRPCRouter({
@@ -53,14 +51,13 @@ export const busRouter = createTRPCRouter({
       const cacheKey = `bus:all:${input.isVisible ? "vis" : "inv"}`;
       const cache = await ctx.cacheGet<Bus[]>(cacheKey);
       if (cache) return cache;
-      const buses = await ctx.db.bus.findMany({
-        where: {
-          isVisible: input.isVisible,
-        },
-        orderBy: {
-          id: "asc",
-        },
-      });
+      const buses = await ctx.db.orm.public.Bus.with(
+        (q) =>
+          input.isVisible !== undefined &&
+          q.where({ isVisible: input.isVisible }),
+      )
+        .orderBy((b) => b.id.asc())
+        .all();
       return await ctx.cacheSetReturn(cacheKey, buses, LONG_CACHE_TIME_OPTION);
     }),
   getAllID: publicProcedure
@@ -77,16 +74,15 @@ export const busRouter = createTRPCRouter({
       const cacheKey = `bus:all:id:${input.isVisible ? "vis" : "inv"}`;
       const cache = await ctx.cacheGet<number[]>(cacheKey);
       if (cache) return cache;
-      const busIds = ctx.db.bus
-        .findMany({
-          where: {
-            isVisible: input.isVisible,
-          },
-          select: {
-            id: true,
-          },
-        })
-        .then((buses) => buses.map((bus) => bus.id));
+      const busIds = (
+        await ctx.db.orm.public.Bus.with(
+          (q) =>
+            input.isVisible !== undefined &&
+            q.where({ isVisible: input.isVisible }),
+        )
+          .select("id")
+          .all()
+      ).map((b) => b.id);
       return ctx.cacheSetReturn(cacheKey, busIds, LONG_CACHE_TIME_OPTION);
     }),
   getByID: publicProcedure
@@ -103,7 +99,7 @@ export const busRouter = createTRPCRouter({
       const cacheKey = `bus:${input.id}:${input.isVisible ? "vis" : "inv"}:${
         input.includeStops ? "stops" : "nostops"
       }:${input.includeDays ? "days" : "nodays"}`;
-      const cache = await ctx.cacheGet<UsersWithPosts>(cacheKey);
+      const cache = await ctx.cacheGet<BusDetails>(cacheKey);
       if (cache) return cache;
       const bus = await getBusById(ctx.db, {
         id: input.id,
@@ -125,9 +121,7 @@ export const busRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.bus.create({
-        data: input,
-      });
+      await ctx.db.orm.public.Bus.create(input);
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),
@@ -151,22 +145,20 @@ export const busRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      if (input.operatingDays != undefined) {
-        const newOperatingDays = input.operatingDays;
-        await ctx.db.busOperatingDay.deleteMany({
-          where: {
-            busId: input.id,
-          },
+      const { id, operatingDays, ...changes } = input;
+      const res = await ctx.db.transaction(async (tx) => {
+        const { Bus, BusOperatingDay } = tx.orm.public;
+        if (operatingDays) {
+          await BusOperatingDay.where({ busId: id }).deleteAndCount();
+          if (operatingDays.length)
+            await BusOperatingDay.createAndCount(
+              operatingDays.map((d) => ({ ...d, busId: id })),
+            );
+        }
+        return Bus.where({ id }).updateFirst({
+          ...changes,
+          updatedAt: new Date(),
         });
-        await ctx.db.busOperatingDay.createMany({
-          data: newOperatingDays.map((d) => ({ ...d, busId: input.id })),
-        });
-      }
-      const res = await ctx.db.bus.update({
-        where: {
-          id: input.id,
-        },
-        data: { ...input, operatingDays: undefined },
       });
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
@@ -179,11 +171,7 @@ export const busRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.bus.delete({
-        where: {
-          id: input.id,
-        },
-      });
+      await ctx.db.orm.public.Bus.where(input).deleteFirst();
       const caches = [`bus:all:*`, `bus:${input.id}:*`];
       await ctx.cacheDel(caches);
     }),

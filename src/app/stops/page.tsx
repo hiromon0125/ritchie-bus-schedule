@@ -39,7 +39,8 @@ export default async function StopList() {
             </span>
           </div>
           <div className="flex flex-row flex-wrap gap-1">
-            {stop.buses.length > 0 &&
+            {stop.buses &&
+              stop.buses.length > 0 &&
               _.orderBy(stop.buses, ["id"], "asc").map((bus) => {
                 return <BusTag bus={bus} key={bus.id} size="sm" />;
               })}
