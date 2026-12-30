@@ -39,8 +39,7 @@ async function getRoutePaginated(
 ) {
   const { cursor, limit } = input;
   const query = routes(db, input).orderBy((r) => r.index.asc());
-  // Prisma 7 starts at the cursor row itself, using its stored index.
-  // The cursor supplied by the client may be stale or outside this filter.
+  // nextCursor points to the first row of the next page.
   let res: Routes[];
   if (cursor) {
     const anchor = await routes(db, input)
@@ -48,13 +47,16 @@ async function getRoutePaginated(
       .select("index")
       .first();
     if (!anchor) return { data: [], nextCursor: undefined };
-    res = [];
-    for await (const row of query
-      .where((r) => r.index.gte(anchor.index))
-      .all()) {
-      if (!res.length && row.id !== cursor.id) continue;
-      res.push(row);
-      if (res.length > limit) break;
+    const tied = await query.where({ index: anchor.index }).all();
+    const start = tied.findIndex((row) => row.id === cursor.id);
+    if (start < 0) return { data: [], nextCursor: undefined };
+    res = tied.slice(start, start + limit + 1);
+    if (res.length <= limit) {
+      const following = await query
+        .where((row) => row.index.gt(anchor.index))
+        .limit(limit + 1 - res.length)
+        .all();
+      res.push(...following);
     }
   } else {
     res = await query.limit(limit + 1).all();

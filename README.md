@@ -57,7 +57,7 @@ This is a cloud platform for static sites and serverless functions that is built
 
 More information on the technology used: [ct3-app](https://create.t3.gg/)
 
-## Prisma 8
+## Setup Database Locally
 
 Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` in `.env`, then run `docker compose up -d db`. PostgreSQL 19 starts with a fresh `database19` volume.
 

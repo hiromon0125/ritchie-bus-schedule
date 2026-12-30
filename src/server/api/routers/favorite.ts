@@ -1,22 +1,64 @@
-import { requiredRow, rethrowMutationError } from "~/server/mutationErrors";
-import type { PartialKey } from "@/types";
+import { rethrowMutationError } from "~/server/mutationErrors";
+import type { Database } from "~/server/db";
 import { TRPCError } from "@trpc/server";
-import _ from "lodash";
 import { z } from "zod";
-import type { FavoriteBus, FavoriteStop } from "~/server/models";
 import {
   createTRPCRouter,
   privateProcedure,
   userProcedure,
 } from "~/server/api/trpc";
 
-function isValidPriority<T extends { priority: number }>(
-  list: PartialKey<T, "priority">[],
-): list is T[] {
-  return (
-    _.find(list, (bus) => bus.priority === undefined) === undefined &&
-    new Set(list.map((b) => b.priority)).size === list.length
+type FavoriteModels = Pick<
+  Database["orm"]["public"],
+  "FavoriteBus" | "FavoriteStop"
+>;
+type Priority = { id: number; priority: number };
+
+function validatePriorities(
+  rows: { id: number }[],
+  requested: Record<string, number>,
+): Priority[] {
+  const priorities = rows.map(({ id }) => {
+    const priority = requested[id];
+    if (priority === undefined)
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid priority" });
+    return { id, priority };
+  });
+  if (new Set(priorities.map((row) => row.priority)).size !== rows.length)
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid priority" });
+  return priorities;
+}
+
+async function updatePriorities(
+  models: FavoriteModels,
+  model: keyof FavoriteModels,
+  userId: string,
+  rows: Priority[],
+) {
+  if (!rows.length) return { count: 0 };
+  const ids = rows.map((row) => row.id);
+  const priorities = JSON.stringify(
+    Object.fromEntries(rows.map(({ id, priority }) => [id, priority])),
   );
+  const count =
+    model === "FavoriteBus"
+      ? await models.FavoriteBus.where({ userId })
+          .where((row) => row.id.in(ids))
+          .updateAndCount((row, { fns }) => ({
+            priority:
+              fns.raw`(${priorities}::jsonb ->> ${row.id}::text)::int`.returns(
+                "pg/int4@1",
+              ),
+          }))
+      : await models.FavoriteStop.where({ userId })
+          .where((row) => row.id.in(ids))
+          .updateAndCount((row, { fns }) => ({
+            priority:
+              fns.raw`(${priorities}::jsonb ->> ${row.id}::text)::int`.returns(
+                "pg/int4@1",
+              ),
+          }));
+  return { count };
 }
 
 export const favoriteRouter = createTRPCRouter({
@@ -147,27 +189,17 @@ export const favoriteRouter = createTRPCRouter({
   reorderBus: privateProcedure
     .input(z.object({ priority: z.record(z.string(), z.number()) }))
     .mutation(async ({ ctx, input }) => {
-      const buses = await ctx.db.orm.public.FavoriteBus.where({
-        userId: ctx.session.userId,
-      }).all();
-      const newBusesList = buses.map((bus) => ({
-        ...bus,
-        priority: input.priority[bus.id.toString()],
-      }));
-      if (!isValidPriority<FavoriteBus>(newBusesList)) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Invalid priority",
-        });
-      }
-      return ctx.db.transaction(async (tx) => {
-        for (const { id, priority } of newBusesList)
-          await tx.orm.public.FavoriteBus.where({
-            id,
-            userId: ctx.session.userId,
-          }).updateFirst({ priority });
-        return { count: newBusesList.length };
-      });
+      const userId = ctx.session.userId;
+      const models = ctx.db.orm.public;
+      const rows = await models.FavoriteBus.where({ userId })
+        .select("id")
+        .all();
+      return updatePriorities(
+        models,
+        "FavoriteBus",
+        userId,
+        validatePriorities(rows, input.priority),
+      );
     }),
   delBus: privateProcedure
     .input(z.object({ busId: z.number() }))
@@ -177,17 +209,14 @@ export const favoriteRouter = createTRPCRouter({
       });
       const buses = await favorites.orderBy((b) => b.priority.asc()).all();
       const count = await favorites.where(input).deleteAndCount();
-      await Promise.all(
-        buses
-          .filter((bus) => bus.busId !== input.busId)
-          .map(async ({ id }, priority) => {
-            requiredRow(
-              await ctx.db.orm.public.FavoriteBus.where({ id }).updateFirst({
-                priority,
-              }),
-              "update",
-            );
-          }),
+      const remaining = buses
+        .filter((bus) => bus.busId !== input.busId)
+        .map(({ id }, priority) => ({ id, priority }));
+      await updatePriorities(
+        ctx.db.orm.public,
+        "FavoriteBus",
+        ctx.session.userId,
+        remaining,
       );
       return count;
     }),
@@ -216,27 +245,17 @@ export const favoriteRouter = createTRPCRouter({
   reorderStop: privateProcedure
     .input(z.object({ priority: z.record(z.string(), z.number()) }))
     .mutation(async ({ ctx, input }) => {
-      const stops = await ctx.db.orm.public.FavoriteStop.where({
-        userId: ctx.session.userId,
-      }).all();
-      const newStopList = stops.map((stop) => ({
-        ...stop,
-        priority: input.priority[stop.id.toString()],
-      }));
-      if (!isValidPriority<FavoriteStop>(newStopList)) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Invalid priority",
-        });
-      }
-      return ctx.db.transaction(async (tx) => {
-        for (const { id, priority } of newStopList)
-          await tx.orm.public.FavoriteStop.where({
-            id,
-            userId: ctx.session.userId,
-          }).updateFirst({ priority });
-        return { count: newStopList.length };
-      });
+      const userId = ctx.session.userId;
+      const models = ctx.db.orm.public;
+      const rows = await models.FavoriteStop.where({ userId })
+        .select("id")
+        .all();
+      return updatePriorities(
+        models,
+        "FavoriteStop",
+        userId,
+        validatePriorities(rows, input.priority),
+      );
     }),
   delStop: privateProcedure
     .input(z.object({ stopId: z.number() }))
@@ -249,10 +268,15 @@ export const favoriteRouter = createTRPCRouter({
         const remaining = await favorites
           .orderBy((f) => f.priority.asc())
           .all();
-        for (const [priority, row] of remaining.entries()) {
-          if (row.priority !== priority)
-            await favorites.where({ id: row.id }).updateFirst({ priority });
-        }
+        const changed = remaining.flatMap((row, priority) =>
+          row.priority === priority ? [] : [{ id: row.id, priority }],
+        );
+        await updatePriorities(
+          tx.orm.public,
+          "FavoriteStop",
+          ctx.session.userId,
+          changed,
+        );
         return count;
       });
     }),
