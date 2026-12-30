@@ -1,14 +1,19 @@
 import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
-
-export default defineConfig({
-  schema: "prisma/schema.prisma",
-  migrations: {
-    path: "prisma/migrations",
-  },
-  datasource: {
-    // Keep this tolerant so commands like `prisma generate` can still run in
-    // environments where DATABASE_URL is not present.
-    url: env("DATABASE_URL"),
-  },
+import { definePrismaConfig } from "prisma/config";
+import {
+  defineConfig as definePostgresConfig,
+  postgres15,
+  postgresDriver,
+  prisma7Schema,
+} from "@prisma/orm-postgres/config";
+export default definePrismaConfig({
+  orm: definePostgresConfig({
+    contract: prisma7Schema("prisma/schema.prisma", {
+      requiredCapabilities: [...postgres15, ...postgresDriver],
+    }),
+    output: "src/prisma8",
+    db: {
+      connection: process.env.DATABASE_URL,
+    },
+  }),
 });

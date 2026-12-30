@@ -14,6 +14,7 @@ import { z, ZodError } from "zod";
 
 import type { SetCommandOptions } from "@upstash/redis";
 import { cache, db } from "~/server/db";
+import { db8 } from "~/server/db8";
 import { captureServerEvent } from "~/server/posthog";
 
 /**
@@ -58,6 +59,7 @@ export const createTRPCContext = async (opts: {
   };
   return {
     db,
+    db8,
     cache,
     cacheSetReturn,
     cacheGet,

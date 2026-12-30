@@ -56,3 +56,11 @@ Host
 This is a cloud platform for static sites and serverless functions that is built on top of Next.js. It provides a simple way to deploy and host web applications with automatic scaling and global CDN. Vercel is used to host this application, providing fast load times and easy deployment. Vercel also uses 1-click deployments which makes it easy to push changes to production and is also a wrapper around AWS which provides a solid foundation for hosting applications and can be forked for more scalling options.
 
 More information on the technology used: [ct3-app](https://create.t3.gg/)
+
+## Prisma upgrade
+
+The manager router reads through Prisma 8. Other queries and schema changes still use Prisma 7. Both clients use `prisma/schema.prisma`. Run `pnpm db:generate` after schema edits to regenerate both clients. Installation and production builds also run this step.
+
+Use PostgreSQL 15 or newer for Prisma 8. The existing Compose service is pinned to PostgreSQL 14.17. Point DATABASE_URL at a separate supported instance for Prisma 8 testing. Never attach the PostgreSQL 14 data directory to a newer major version.
+
+Run `pnpm exec prisma db verify --schema-only` to compare the configured database with the generated contract without writing to it. An unsigned database can produce a contract signature warning on the first Prisma 8 query. Keep using the existing `pnpm db:push` workflow until the database owner coordinates signing and baselining each database. Do not mix migration workflows.
