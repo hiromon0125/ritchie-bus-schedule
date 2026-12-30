@@ -17,7 +17,7 @@
     "db:generate": "prisma contract emit",
     "build": "pnpm db:generate && next build",
     "db:push": "prisma db update",
-    "db:schema": "prisma db schema",
+    "db:pull": "prisma contract infer --output prisma/schema.prisma",
     "db:studio": "prisma studio",
     "dev": "next dev --turbopack",
     "postinstall": "pnpm db:generate",

@@ -25,6 +25,4 @@ permissions:
   prisma:
     skills: true
 overrides:
-  "cross-spawn@7.0.6": "7.1.2"
   "@mapbox/node-pre-gyp>tar": "8.2.3"
-  "semver@6.3.1": "6.3.2"

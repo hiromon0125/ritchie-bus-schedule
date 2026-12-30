@@ -59,12 +59,8 @@ More information on the technology used: [ct3-app](https://create.t3.gg/)
 
 ## Prisma 8
 
-The local Compose service uses PostgreSQL 19. Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` in `.env`, then run `docker compose up -d db`. The service starts with a fresh `database19` volume.
+Set `DB_NAME`, `DB_USER`, and `DB_PASSWORD` in `.env`, then run `docker compose up -d db`. PostgreSQL 19 starts with a fresh `database19` volume.
 
-Edit `prisma/schema.prisma` and run `pnpm db:generate` to emit the runtime contract and TypeScript types in `src/prisma`. Installation and production builds also generate these files. The pinned pnpm version installs the PostgreSQL package's platform and Temporal peers automatically.
+Run `pnpm db:generate` after editing `prisma/schema.prisma`. For an empty local database, check that `DATABASE_URL` points to it before running `pnpm exec prisma db init`. Use `pnpm db:push` for subsequent local schema updates.
 
-- `pnpm db:schema` inspects the connected database without rewriting the contract.
-- `pnpm exec prisma db verify --schema-only` compares the database with the generated contract without writing to it.
-- For a new empty development database, check `DATABASE_URL` before running `pnpm exec prisma db init`. Use `pnpm db:push` for subsequent local schema updates.
-
-Existing unsigned databases can produce a signature warning on first use. Coordinate signing and migration baselining with the database owner before applying schema changes to a shared database.
+Use `pnpm exec prisma db schema` for read-only inspection. The `pnpm db:pull` command infers a new schema and prompts before replacing the existing file. Review the diff for custom relations and timestamp settings.

@@ -131,11 +131,17 @@ export const routesRouter = createTRPCRouter({
         const { Routes, BusToStops, Bus } = tx.orm.public;
         const bus = await Bus.where({ id: busId }).firstOrThrow();
         await Routes.where({ busId }).deleteAndCount();
-        await BusToStops.where({ A: busId }).deleteAndCount();
-        if (stopIds.length)
-          await BusToStops.createAndCount(
-            [...new Set(stopIds)].map((B) => ({ A: busId, B })),
-          );
+        const links = BusToStops.where({ A: busId });
+        const current = new Set(
+          (await links.select("B").all()).map((link) => link.B),
+        );
+        const next = new Set(stopIds);
+        const removed = [...current].filter((id) => !next.has(id));
+        const added = [...next].filter((id) => !current.has(id));
+        if (removed.length)
+          await links.where((link) => link.B.in(removed)).deleteAndCount();
+        if (added.length)
+          await BusToStops.createAndCount(added.map((B) => ({ A: busId, B })));
         const count = input.routes.length
           ? await Routes.createAndCount(
               input.routes.map((route) => ({
@@ -145,14 +151,15 @@ export const routesRouter = createTRPCRouter({
               })),
             )
           : 0;
-        return [{ count }, bus];
+        // Preserve one result per disconnected stop before the insert and bus results.
+        return [...removed.map(() => undefined), { count }, bus];
       });
-      await ctx.cacheDel([
+      const invalidated = await ctx.cacheDel([
         `routes:${input.busId}:*`,
         `stops:bus:${input.busId}`,
         `stops:all:rel:*`,
       ]);
-      return result;
+      return [...result, invalidated];
     }),
   getCurrentRouteOfBus: publicProcedure
     .input(
